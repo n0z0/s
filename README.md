@@ -8,6 +8,11 @@ Session manager terminal sederhana. Mirip `dtach`, tapi output PTY otomatis dica
 curl -fsSL https://n0z0.if.co.id/s/install.sh | sh
 ```
 
+Mau versi tertentu:
+```bash
+curl -fsSL https://n0z0.if.co.id/s/install.sh | S_VERSION=v0.1.8 sh
+```
+
 Atau download binary langsung di [Releases](https://github.com/n0z0/s/releases).
 
 ## Contoh Pakai

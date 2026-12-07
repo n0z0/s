@@ -17,12 +17,12 @@ APP_NAME="s"
 
 # Color formatting
 if [ -t 1 ]; then
-    RED='\033[0;31m'
-    GREEN='\033[0;32m'
-    BLUE='\033[0;34m'
-    YELLOW='\033[1;33m'
-    BOLD='\033[1m'
-    RESET='\033[0m'
+    RED="$(printf '\033[0;31m')"
+    GREEN="$(printf '\033[0;32m')"
+    BLUE="$(printf '\033[0;34m')"
+    YELLOW="$(printf '\033[1;33m')"
+    BOLD="$(printf '\033[1m')"
+    RESET="$(printf '\033[0m')"
 else
     RED=''
     GREEN=''
@@ -64,7 +64,7 @@ OS="$(uname -s)"
 case "$OS" in
     Linux*)     OS_NAME="unknown-linux-musl" ;;
     Darwin*)    OS_NAME="apple-darwin" ;;
-    *)          error "Unsupported operating system: $OS. `s` requires Linux or macOS." ;;
+    *)          error "Unsupported operating system: $OS. '${APP_NAME}' requires Linux or macOS." ;;
 esac
 
 # 2. Detect Architecture
@@ -101,26 +101,36 @@ fi
 info "Installation destination: ${BOLD}${BIN_DIR}/${APP_NAME}${RESET}"
 
 # 4. Find Latest Release Version
-info "Fetching latest release information from GitHub (${REPO})..."
-
+# Use the github.com "latest" redirect instead of the REST API, which is
+# rate-limited to 60 unauthenticated requests per hour per IP.
 if command -v curl >/dev/null 2>&1; then
-    LATEST_JSON=$(curl -sSL "https://api.github.com/repos/${REPO}/releases/latest" 2>/dev/null || true)
+    DL="curl"
 elif command -v wget >/dev/null 2>&1; then
-    LATEST_JSON=$(wget -qO- "https://api.github.com/repos/${REPO}/releases/latest" 2>/dev/null || true)
+    DL="wget"
 else
     error "Either 'curl' or 'wget' is required to download $APP_NAME."
 fi
 
-# Parse tag_name
-VERSION=$(printf '%s\n' "$LATEST_JSON" | grep '"tag_name":' | head -n 1 | sed -E 's/.*"tag_name": *"([^"]+)".*/\1/')
-
-if [ -z "$VERSION" ]; then
-    warn "Could not resolve latest release via GitHub API. Falling back to 'v0.1.0'..."
-    VERSION="v0.1.0"
+if [ -n "$S_VERSION" ]; then
+    VERSION="$S_VERSION"
+    info "Using requested version ${VERSION}"
+    BASE_URL="https://github.com/${REPO}/releases/download/${VERSION}"
+else
+    info "Resolving latest release of ${REPO}..."
+    if [ "$DL" = "curl" ]; then
+        LATEST_URL=$(curl -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/${REPO}/releases/latest" 2>/dev/null || true)
+    else
+        LATEST_URL=$(wget -S --spider "https://github.com/${REPO}/releases/latest" 2>&1 | sed -n 's/^ *[Ll]ocation: *\([^ ]*\).*/\1/p' | tail -n 1 | tr -d '\r' || true)
+    fi
+    case "$LATEST_URL" in
+        */releases/tag/*) VERSION="${LATEST_URL##*/}" ;;
+        *) VERSION="latest" ;;
+    esac
+    BASE_URL="https://github.com/${REPO}/releases/latest/download"
 fi
 
 TARBALL="s-${TARGET}.tar.gz"
-DOWNLOAD_URL="https://github.com/${REPO}/releases/download/${VERSION}/${TARBALL}"
+DOWNLOAD_URL="${BASE_URL}/${TARBALL}"
 
 info "Downloading ${BOLD}${TARBALL}${RESET} (${VERSION})..."
 
@@ -132,16 +142,16 @@ cleanup() {
 trap cleanup EXIT INT TERM
 
 # 6. Download release archive
-if command -v curl >/dev/null 2>&1; then
+if [ "$DL" = "curl" ]; then
     if ! curl -f -L -o "${TMP_DIR}/${TARBALL}" "$DOWNLOAD_URL"; then
         # Try fallback direct binary download
-        FALLBACK_URL="https://github.com/${REPO}/releases/download/${VERSION}/s-${TARGET}"
+        FALLBACK_URL="${BASE_URL}/s-${TARGET}"
         info "Trying direct binary: ${FALLBACK_URL}..."
         curl -f -L -o "${TMP_DIR}/${APP_NAME}" "$FALLBACK_URL" || error "Failed to download $APP_NAME from $DOWNLOAD_URL"
     fi
-elif command -v wget >/dev/null 2>&1; then
+else
     if ! wget -q -O "${TMP_DIR}/${TARBALL}" "$DOWNLOAD_URL"; then
-        FALLBACK_URL="https://github.com/${REPO}/releases/download/${VERSION}/s-${TARGET}"
+        FALLBACK_URL="${BASE_URL}/s-${TARGET}"
         info "Trying direct binary: ${FALLBACK_URL}..."
         wget -q -O "${TMP_DIR}/${APP_NAME}" "$FALLBACK_URL" || error "Failed to download $APP_NAME from $DOWNLOAD_URL"
     fi
