@@ -76,6 +76,16 @@ pub fn find_detach_key(input: &[u8], detach_byte: u8) -> Option<(usize, usize)> 
 /// cursor & keypad modes, show the cursor, then clear the screen and home the cursor.
 pub const TERMINAL_RESET: &[u8] = b"\x1b[<99u\x1b[>4;0m\x1b[?2004l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?1049l\x1b[0m\x1b[r\x1b[?6l\x1b[?7h\x1b[?1l\x1b>\x1b[?25h\x1b[H\x1b[2J";
 
+/// True when the current process runs inside the session `name` (socket `sock`).
+/// Uses S_SESSION_SOCKET when the server exported it, and falls back to the session
+/// name in S_SESSION for sessions started by older versions.
+pub fn is_inside_session(sock: &std::path::Path, name: &str) -> bool {
+    match std::env::var_os("S_SESSION_SOCKET") {
+        Some(p) if !p.is_empty() => std::path::Path::new(&p) == sock,
+        _ => std::env::var("S_SESSION").map_or(false, |s| s == name),
+    }
+}
+
 /// Default tail buffer size: 256 KB (instant load, sufficient for generous scrollback)
 pub const DEFAULT_REPLAY_BYTES: u64 = 256 * 1024;
 
@@ -196,7 +206,7 @@ pub mod unix {
     use tokio::net::UnixStream;
     use tokio::signal::unix::{signal, SignalKind};
 
-    use super::{replay_log, ReplayMode};
+    use super::{is_inside_session, replay_log, ReplayMode};
     use crate::protocol::ClientMessage;
     use crate::session::{ensure_session_dir, is_socket_alive, log_path, socket_path};
 
@@ -236,6 +246,16 @@ pub mod unix {
     ) -> Result<(), Box<dyn std::error::Error>> {
         let sock_p = socket_path(session_name);
         let log_p = log_path(session_name);
+
+        // Refuse to attach a session to itself from inside it: its output would be fed
+        // back into its own PTY and echo forever.
+        if is_inside_session(&sock_p, session_name) {
+            eprintln!(
+                "[s: kamu sudah berada di dalam sesi '{}'. Detach dulu (Ctrl+\\) sebelum attach lagi.]",
+                session_name
+            );
+            std::process::exit(1);
+        }
 
         // Make sure S_SESSION_DIR exists before spawning the server, so a failure is
         // reported here instead of being swallowed by the detached server process.

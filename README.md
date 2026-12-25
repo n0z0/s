@@ -32,6 +32,8 @@ Aman dipakai bareng TUI modern kayak Claude Code, agy, atau neovim:
 
 Update `s` nggak bikin sesi yang lagi jalan mati. Cukup jalanin ulang script install, terus attach lagi.
 
+Kalau kamu udah di dalam sesi `kerja` terus ngetik `s kerja` lagi, `s` bakal nolak (biar nggak looping nampilin dirinya sendiri). Detach dulu, baru attach lagi.
+
 Intip output sesi dari terminal lain:
 ```bash
 tail -f /tmp/s_kerja.log

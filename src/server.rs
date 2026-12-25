@@ -79,7 +79,8 @@ pub mod unix {
            .stdout(slave_out)
            .stderr(slave_err)
            .env("TERM", std::env::var("TERM").unwrap_or_else(|_| "xterm-256color".to_string()))
-           .env("S_SESSION", session_name);
+           .env("S_SESSION", session_name)
+           .env("S_SESSION_SOCKET", &sock_p);
 
         let mut child = match cmd.spawn() {
             Ok(child) => child,

@@ -30,19 +30,20 @@ Karena nama berkas selalu diturunkan dari nama sesi, `s list` tidak menampilkan 
 ### Server
 Server dijalankan di background secara otomatis saat sesi pertama kali dibuat:
 1. Membuka pseudo-terminal (PTY) via `openpty`.
-2. Menjalankan shell (`$SHELL` / `/bin/sh`) di slave PTY dengan session leader baru (`setsid`) dan controlling terminal (`TIOCSCTTY`).
+2. Menjalankan shell (`$SHELL` / `/bin/sh`) di slave PTY dengan session leader baru (`setsid`) dan controlling terminal (`TIOCSCTTY`). Shell mendapat environment variable `S_SESSION` (nama sesi) dan `S_SESSION_SOCKET` (path socket).
 3. Thread dedicated membaca output dari master PTY dan langsung melakukan write + flush ke file `.log`, lalu menyiarkan chunk data ke seluruh klien yang terhubung melalui channel Tokio broadcast.
 4. Menerima input dari klien melalui socket dan meneruskannya ke master PTY.
 5. Saat shell keluar atau menerima SIGTERM, file `.sock` dan `.pid` dihapus. File `.log` tetap dipertahankan.
 
 ### Klien
 Klien menangani antarmuka terminal pengguna:
-1. Memeriksa apakah socket sesi aktif. Jika belum, men-spawn proses server di background dan menunggu socket siap.
-2. Membaca isi file `.log` secara instan menggunakan fast tail (default: ~256 KB terakhir dengan penyejajaran baris/newline baru, atau `-n <baris>`, atau `--all` untuk membaca penuh) dan mencetaknya ke stdout lokal.
-3. Mengaktifkan raw mode pada terminal lokal pengguna via `crossterm`.
-4. Mengirim dimensi terminal awal dan mendengarkan sinyal `SIGWINCH` untuk meneruskan resize ke server via ioctl `TIOCSWINSZ`. Saat attach, klien lebih dulu mengirim ukuran sementara (lebar dikurangi 1 kolom), lalu 50 ms kemudian ukuran sebenarnya. Ini perlu karena kernel hanya mengirim `SIGWINCH` ke aplikasi jika ukuran benar-benar berubah; tanpa trik ini aplikasi layar penuh (Claude Code, agy, vim) tidak menggambar ulang layarnya setelah re-attach.
-5. Membaca keystroke pengguna dan mencari tombol detach (default `0x1C` / `Ctrl+\`) lewat `find_detach_key()` di `src/client.rs`. Jika ditemukan, byte sebelum tombol detach tetap diteruskan, pesan Detach dikirim, lalu koneksi socket ditutup tanpa mematikan server. Lihat [Deteksi Tombol Detach](#deteksi-tombol-detach).
-6. Saat keluar (detach maupun sesi tertutup), klien menulis `TERMINAL_RESET` ke stdout sebelum mematikan raw mode, supaya terminal lokal kembali normal. Lihat [Reset Terminal](#reset-terminal).
+1. Menolak attach jika proses sudah berjalan di dalam sesi yang sama (`is_inside_session()`: `S_SESSION_SOCKET` sama dengan socket tujuan, atau `S_SESSION` sama dengan nama sesi untuk sesi dari versi lama). Tanpa pengecekan ini output sesi akan diteruskan ke PTY-nya sendiri dan berulang tanpa henti.
+2. Memeriksa apakah socket sesi aktif. Jika belum, men-spawn proses server di background dan menunggu socket siap.
+3. Membaca isi file `.log` secara instan menggunakan fast tail (default: ~256 KB terakhir dengan penyejajaran baris/newline baru, atau `-n <baris>`, atau `--all` untuk membaca penuh) dan mencetaknya ke stdout lokal.
+4. Mengaktifkan raw mode pada terminal lokal pengguna via `crossterm`.
+5. Mengirim dimensi terminal awal dan mendengarkan sinyal `SIGWINCH` untuk meneruskan resize ke server via ioctl `TIOCSWINSZ`. Saat attach, klien lebih dulu mengirim ukuran sementara (lebar dikurangi 1 kolom), lalu 50 ms kemudian ukuran sebenarnya. Ini perlu karena kernel hanya mengirim `SIGWINCH` ke aplikasi jika ukuran benar-benar berubah; tanpa trik ini aplikasi layar penuh (Claude Code, agy, vim) tidak menggambar ulang layarnya setelah re-attach.
+6. Membaca keystroke pengguna dan mencari tombol detach (default `0x1C` / `Ctrl+\`) lewat `find_detach_key()` di `src/client.rs`. Jika ditemukan, byte sebelum tombol detach tetap diteruskan, pesan Detach dikirim, lalu koneksi socket ditutup tanpa mematikan server. Lihat [Deteksi Tombol Detach](#deteksi-tombol-detach).
+7. Saat keluar (detach maupun sesi tertutup), klien menulis `TERMINAL_RESET` ke stdout sebelum mematikan raw mode, supaya terminal lokal kembali normal. Lihat [Reset Terminal](#reset-terminal).
 
 ### Deteksi Tombol Detach
 
